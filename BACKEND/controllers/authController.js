@@ -1,12 +1,12 @@
 const PerfilModel = require('../models/perfilModel');
 
-// Lee el header "Authorization: Bearer <token>" y busca al usuario de esa sesión.
-function obtenerSesion(req) {
+// Lee el header "Authorization: Bearer <token>" y busca en la BD al usuario de esa sesión.
+async function obtenerSesion(req) {
     const header = req.headers.authorization || '';
     const [tipo, token] = header.split(' ');
     if (tipo !== 'Bearer' || !token) return null;
 
-    const usuario = PerfilModel.obtenerPorToken(token);
+    const usuario = await PerfilModel.obtenerPorToken(token);
     return usuario ? { usuario, token } : null;
 }
 
@@ -14,8 +14,8 @@ const AuthController = {
     // ---------- Middlewares de sesión (se usan en las rutas) ----------
 
     // Para rutas que SOLO funcionan con sesión iniciada (perfil, favoritos, guardar puntuación).
-    requiereSesion(req, res, next) {
-        const sesion = obtenerSesion(req);
+    async requiereSesion(req, res, next) {
+        const sesion = await obtenerSesion(req);
         if (!sesion) {
             return res.status(401).json({ ok: false, mensaje: 'Debes iniciar sesión para realizar esta acción.' });
         }
@@ -25,15 +25,15 @@ const AuthController = {
     },
 
     // Para rutas públicas que muestran algo extra si hay sesión (ej. "tu posición" en rankings).
-    sesionOpcional(req, res, next) {
-        const sesion = obtenerSesion(req);
+    async sesionOpcional(req, res, next) {
+        const sesion = await obtenerSesion(req);
         req.usuario = sesion ? sesion.usuario : null;
         req.token = sesion ? sesion.token : null;
         next();
     },
 
     // ---------- Rutas /api/auth ----------
-    registro(req, res) {
+    async registro(req, res) {
         const { nombre, email, password } = req.body || {};
 
         if (!PerfilModel.esTextoValido(nombre, 3, 25)) {
@@ -45,47 +45,47 @@ const AuthController = {
         if (typeof password !== 'string' || password.length < 6 || password.length > 64) {
             return res.status(400).json({ ok: false, mensaje: 'La contraseña debe tener entre 6 y 64 caracteres.' });
         }
-        if (PerfilModel.obtenerPorEmail(email)) {
+        if (await PerfilModel.obtenerPorEmail(email)) {
             return res.status(409).json({ ok: false, mensaje: 'Ya existe una cuenta con ese correo.' });
         }
-        if (PerfilModel.nombreEnUso(nombre)) {
+        if (await PerfilModel.nombreEnUso(nombre)) {
             return res.status(409).json({ ok: false, mensaje: 'Ese nombre de usuario ya está en uso.' });
         }
 
-        const usuario = PerfilModel.crear({ nombre, email, password });
-        const token = PerfilModel.crearSesion(usuario.id);
+        const usuario = await PerfilModel.crear({ nombre, email, password });
+        const token = await PerfilModel.crearSesion(usuario._id);
         res.status(201).json({
             ok: true,
             mensaje: '¡Cuenta creada con éxito!',
             token,
-            usuario: PerfilModel.sinPassword(usuario)
+            usuario
         });
     },
 
-    login(req, res) {
+    async login(req, res) {
         const { email, password } = req.body || {};
         if (!PerfilModel.esEmailValido(email) || typeof password !== 'string' || !password) {
             return res.status(400).json({ ok: false, mensaje: 'Escribe un correo válido y tu contraseña.' });
         }
 
-        const usuario = PerfilModel.obtenerPorEmail(email);
-        if (!usuario || usuario.password !== password) {
+        const usuario = await PerfilModel.obtenerPorEmail(email);
+        if (!usuario || !PerfilModel.passwordCorrecta(password, usuario.password)) {
             return res.status(401).json({ ok: false, mensaje: 'Correo o contraseña incorrectos.' });
         }
 
-        const token = PerfilModel.crearSesion(usuario.id);
+        const token = await PerfilModel.crearSesion(usuario._id);
         res.json({
             ok: true,
             mensaje: `¡Bienvenido, ${usuario.nombre}!`,
             token,
-            usuario: PerfilModel.sinPassword(usuario)
+            usuario
         });
     },
 
     // Usa sesionOpcional: si el token ya no existe, igual responde ok
-    logout(req, res) {
+    async logout(req, res) {
         if (req.token) {
-            PerfilModel.cerrarSesion(req.token);
+            await PerfilModel.cerrarSesion(req.token);
         }
         res.json({ ok: true, mensaje: 'Sesión cerrada.' });
     }
