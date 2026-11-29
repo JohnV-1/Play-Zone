@@ -2,22 +2,15 @@ const PerfilModel = require('../models/perfilModel');
 
 const PerfilController = {
     // GET /api/perfil (requiere sesión): tu perfil completo, con correo y favoritos
-    obtenerPerfil(req, res) {
-        res.json({
-            ...PerfilModel.obtenerPublico(req.usuario.id, req.usuario.id),
-            email: req.usuario.email
-        });
+    async obtenerPerfil(req, res) {
+        const perfil = await PerfilModel.obtenerPublico(req.usuario._id, req.usuario._id);
+        res.json({ ...perfil, email: req.usuario.email });
     },
 
     // GET /api/perfil/:id (sesión opcional): perfil público de cualquier jugador
-    obtenerPerfilPorId(req, res) {
-        const id = Number(req.params.id);
-        if (!Number.isInteger(id) || id <= 0) {
-            return res.status(400).json({ ok: false, mensaje: 'El id de usuario no es válido.' });
-        }
-
-        const usuarioActualId = req.usuario ? req.usuario.id : null;
-        const perfil = PerfilModel.obtenerPublico(id, usuarioActualId);
+    async obtenerPerfilPorId(req, res) {
+        const usuarioActualId = req.usuario ? req.usuario._id : null;
+        const perfil = await PerfilModel.obtenerPublico(req.params.id, usuarioActualId);
         if (!perfil) {
             return res.status(404).json({ ok: false, mensaje: 'Usuario no encontrado.' });
         }
@@ -26,7 +19,7 @@ const PerfilController = {
 
     // Las siguientes rutas usan AuthController.requiereSesion, así que req.usuario siempre existe.
 
-    actualizarPerfil(req, res) {
+    async actualizarPerfil(req, res) {
         const { nombre, descripcion } = req.body || {};
 
         if (!PerfilModel.esTextoValido(nombre, 3, 25)) {
@@ -35,16 +28,16 @@ const PerfilController = {
         if (descripcion !== undefined && !PerfilModel.esTextoValido(descripcion, 0, 200)) {
             return res.status(400).json({ ok: false, mensaje: 'La descripción debe ser texto de máximo 200 caracteres.' });
         }
-        if (PerfilModel.nombreEnUso(nombre, req.usuario.id)) {
+        if (await PerfilModel.nombreEnUso(nombre, req.usuario._id)) {
             return res.status(409).json({ ok: false, mensaje: 'Ese nombre de usuario ya está en uso.' });
         }
 
-        const actualizado = PerfilModel.actualizar(req.usuario.id, { nombre, descripcion });
-        res.json(PerfilModel.sinPassword(actualizado));
+        const actualizado = await PerfilModel.actualizar(req.usuario._id, { nombre, descripcion });
+        res.json(actualizado);
     },
 
-    eliminarPerfil(req, res) {
-        PerfilModel.eliminar(req.usuario.id);
+    async eliminarPerfil(req, res) {
+        await PerfilModel.eliminar(req.usuario._id);
         res.json({ ok: true, eliminado: true, mensaje: 'Tu cuenta fue eliminada.' });
     }
 };

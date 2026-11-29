@@ -1,12 +1,12 @@
 const RankingModel = require('../models/rankingModel');
 
-// Límite para evitar puntuaciones imposibles enviadas a mano
+// Límite para evitar puntuaciones imposibles enviadas a mano (el esquema también lo valida)
 const PUNTUACION_MAXIMA = 100000;
 
 const RankingsController = {
-    obtenerPorJuego(req, res) {
-        const usuarioId = req.usuario ? req.usuario.id : null;
-        const datos = RankingModel.obtenerPorJuego(req.params.juego, usuarioId);
+    async obtenerPorJuego(req, res) {
+        const usuarioId = req.usuario ? req.usuario._id : null;
+        const datos = await RankingModel.obtenerPorJuego(req.params.juego, usuarioId);
         if (!datos) {
             return res.status(404).json({
                 ok: false,
@@ -16,7 +16,7 @@ const RankingsController = {
         res.json(datos);
     },
 
-    guardarPuntuacion(req, res) {
+    async guardarPuntuacion(req, res) {
         const { juegoId, puntuacion } = req.body || {};
         if (typeof juegoId !== 'string' || !juegoId.trim()) {
             return res.status(400).json({ ok: false, mensaje: 'Se requiere juegoId.' });
@@ -28,7 +28,7 @@ const RankingsController = {
             });
         }
 
-        const resultado = RankingModel.registrarPuntuacion(req.usuario.id, juegoId.trim(), puntuacion);
+        const resultado = await RankingModel.registrarPuntuacion(req.usuario._id, juegoId.trim(), puntuacion);
         if (!resultado) {
             return res.status(404).json({ ok: false, mensaje: 'El juego indicado no existe en el catálogo.' });
         }
