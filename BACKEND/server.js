@@ -1,6 +1,12 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+// Carga las variables de BACKEND/.env (MONGO_URI) aunque se arranque con "node server.js"
+try {
+    process.loadEnvFile(path.join(__dirname, '.env'));
+} catch {
+    console.warn('No se encontró BACKEND/.env; se usarán las variables de entorno del sistema.');
+}
 const { conectar } = require('./database/db');
 
 const authRoutes = require('./routes/authRoutes');
