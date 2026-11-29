@@ -22,6 +22,25 @@ function mostrarControlesPropios(esPropio) {
     btnVolverClasificaciones.classList.toggle('d-none', esPropio);
 }
 
+function mostrarAvatares(opciones) {
+    const contenedor = document.getElementById('opcionesAvatar');
+    contenedor.replaceChildren();
+    for (const opcion of opciones) {
+        const etiqueta = document.createElement('label');
+        etiqueta.className = 'd-flex align-items-center gap-1 border rounded p-2';
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'avatar';
+        radio.value = opcion.imagen;
+        const imagen = document.createElement('img');
+        imagen.src = opcion.imagen;
+        imagen.alt = opcion.nombre;
+        imagen.width = imagen.height = 40;
+        etiqueta.append(radio, imagen);
+        contenedor.append(etiqueta);
+    }
+}
+
 async function cargarPerfil() {
     try {
         const endpoint = usuarioConsultado ? `/perfil/${encodeURIComponent(usuarioConsultado)}` : '/perfil';
@@ -35,10 +54,11 @@ async function cargarPerfil() {
 
         mostrarControlesPropios(perfil.esPropio);
         if (perfil.esPropio) {
+            mostrarAvatares(perfil.avatares);
             tituloFavoritosPerfil.textContent = 'Mis juegos favoritos';
             estadoFavoritos.textContent = 'Administra tus juegos guardados o agrega más desde el catálogo.';
             sessionStorage.setItem('usuario', perfil.nombre);
-            actualizarNombreNavbar(perfil.nombre);
+            actualizarNombreNavbar(perfil.nombre, perfil.avatar);
         } else {
             tituloFavoritosPerfil.textContent = `Favoritos de ${perfil.nombre}`;
             estadoFavoritos.textContent = `Juegos guardados por ${perfil.nombre}.`;
@@ -72,6 +92,9 @@ async function cargarPerfil() {
 }
 
 modalPerfilEl.addEventListener('show.bs.modal', () => {
+    for (const radio of document.querySelectorAll('#opcionesAvatar input')) {
+        radio.checked = radio.value === avatarPerfil.getAttribute('src');
+    }
     editarNombre.value = nombrePerfil.textContent;
     editarDescripcion.value = descripcionPerfil.textContent;
 });
@@ -94,12 +117,13 @@ document.getElementById('perfilForm').addEventListener('submit', async (evento) 
     try {
         const actualizado = await apiFetch('/perfil', {
             method: 'PUT',
-            body: JSON.stringify({ nombre, descripcion })
+            body: JSON.stringify({ nombre, descripcion, avatar: document.querySelector('#opcionesAvatar input:checked')?.value })
         });
         nombrePerfil.textContent = actualizado.nombre;
         descripcionPerfil.textContent = actualizado.descripcion;
         sessionStorage.setItem('usuario', actualizado.nombre);
-        actualizarNombreNavbar(actualizado.nombre);
+        avatarPerfil.src = actualizado.avatar;
+        actualizarNombreNavbar(actualizado.nombre, actualizado.avatar);
         modalPerfil.hide();
         mostrarAlerta('Perfil actualizado correctamente.', 'success');
     } catch (error) {

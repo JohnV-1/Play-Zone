@@ -95,11 +95,37 @@ function renderizarTabla(tabla) {
     });
 }
 
+const porPagina = 3;
+const paginacion = document.getElementById('paginacionRanking');
+const anterior = document.getElementById('paginaAnterior');
+const siguiente = document.getElementById('paginaSiguiente');
+let jugadores = [];
+let pagina = 1;
+let ultimaCarga = 0;
+
+function mostrarPagina(numero) {
+    const total = Math.max(1, Math.ceil(jugadores.length / porPagina));
+    pagina = Math.min(total, Math.max(1, numero));
+    const inicio = (pagina - 1) * porPagina;
+    renderizarTabla(jugadores.slice(inicio, inicio + porPagina));
+    paginacion.hidden = total === 1;
+    anterior.disabled = pagina === 1;
+    siguiente.disabled = pagina === total;
+    document.getElementById('paginaRanking').textContent = `Página ${pagina} de ${total}`;
+}
+
+anterior.addEventListener('click', () => mostrarPagina(pagina - 1));
+siguiente.addEventListener('click', () => mostrarPagina(pagina + 1));
+
 async function cargarRanking(juegoId) {
+    const carga = ++ultimaCarga;
+    paginacion.hidden = true;
+    rankingBody.replaceChildren();
     estadoRanking.textContent = 'Cargando clasificación...';
 
     try {
         const datos = await apiFetch(`/rankings/${juegoId}`);
+        if (carga !== ultimaCarga) return;
         const { juego, tabla, mejorPuntaje, posicionActual } = datos;
 
         tituloJuegoRanking.textContent = juego.nombre;
@@ -109,7 +135,8 @@ async function cargarRanking(juegoId) {
         imagenJuegoPanel.src = juego.imagen;
         imagenJuegoPanel.alt = juego.nombre;
 
-        renderizarTabla(tabla);
+        jugadores = tabla;
+        mostrarPagina(1);
 
         mejorPuntajeEl.textContent = formatearPuntaje(mejorPuntaje);
         posicionActualEl.innerHTML = posicionActual
@@ -122,6 +149,7 @@ async function cargarRanking(juegoId) {
         url.searchParams.set('juego', juegoId);
         window.history.replaceState({}, '', url);
     } catch (error) {
+        if (carga !== ultimaCarga) return;
         estadoRanking.textContent = 'Error al cargar la clasificación: ' + error.message;
     }
 }

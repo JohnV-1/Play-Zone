@@ -12,11 +12,14 @@ function sesionIniciada() {
 function guardarSesion(token, usuario) {
     sessionStorage.setItem('token', token);
     sessionStorage.setItem('usuario', usuario.nombre);
+    if (usuario.avatar) sessionStorage.setItem('avatar', usuario.avatar);
+    else sessionStorage.removeItem('avatar');
 }
 
 function limpiarSesion() {
     sessionStorage.removeItem('token');
     sessionStorage.removeItem('usuario');
+    sessionStorage.removeItem('avatar');
 }
 
 // Mensaje que se mostrará en la siguiente página (ej. después de eliminar la cuenta)
@@ -109,12 +112,14 @@ function mostrarAlerta(mensaje, tipo = 'danger') {
 }
 
 // ---------- Navbar ----------
-function actualizarNombreNavbar(nombre) {
+function actualizarNombreNavbar(nombre, avatar = sessionStorage.getItem('avatar')) {
+    if (avatar) sessionStorage.setItem('avatar', avatar);
     const perfilLink = document.querySelector('.navbar a[href="Perfil.html"]');
     if (!perfilLink || !nombre) return;
 
     const imagenAvatar = perfilLink.querySelector('img');
     if (imagenAvatar) {
+        if (avatar) imagenAvatar.src = avatar;
         perfilLink.textContent = `${nombre} `;
         perfilLink.appendChild(imagenAvatar);
     } else {
