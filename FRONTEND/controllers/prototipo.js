@@ -136,13 +136,27 @@ async function cerrarSesion() {
 
 function prepararNavbar() {
     const nombreUsuario = sessionStorage.getItem('usuario');
+    const perfilLink = document.querySelector('.navbar a[href="Perfil.html"]');
     const accesoLink = document.querySelector('.navbar a[href="Login.html"]');
+    const botonesSalir = document.querySelectorAll('.navbar button[title="Cerrar Sesión"]');
 
-    if (nombreUsuario) {
-        actualizarNombreNavbar(nombreUsuario);
+    // ---------- Sin sesión: "Perfil" se convierte en "Iniciar sesión" ----------
+    if (!nombreUsuario) {
+        if (perfilLink) {
+            perfilLink.textContent = 'Iniciar sesión';   // también quita la imagen del avatar
+            perfilLink.href = 'Login.html';
+            // Para no repetir "Iniciar sesión", se oculta el botón que ya traen algunas páginas
+            if (accesoLink) accesoLink.classList.add('d-none');
+        }
+        // El ícono de salir no tiene sentido si no hay sesión
+        botonesSalir.forEach((boton) => boton.classList.add('d-none'));
+        return;
     }
 
-    if (nombreUsuario && accesoLink) {
+    // ---------- Con sesión: nombre del usuario y opción para salir ----------
+    actualizarNombreNavbar(nombreUsuario);
+
+    if (accesoLink) {
         accesoLink.textContent = 'Cerrar sesión';
         accesoLink.addEventListener('click', (evento) => {
             evento.preventDefault();
@@ -150,21 +164,16 @@ function prepararNavbar() {
         });
     }
 
-    // Botón con ícono de salir (Home y Gato Jump)
-    document.querySelectorAll('button[title="Cerrar Sesión"]').forEach((boton) => {
+    // Botón con ícono de salir (Home, Clasificaciones, Perfil y algunos juegos)
+    botonesSalir.forEach((boton) => {
         boton.removeAttribute('onclick');
         boton.onclick = null;
-        if (!nombreUsuario) {
-            boton.title = 'Iniciar sesión';
-        }
         boton.addEventListener('click', (evento) => {
             evento.preventDefault();
-            if (sesionIniciada()) cerrarSesion();
-            else window.location.href = 'Login.html';
+            cerrarSesion();
         });
     });
 }
-
 // Muestra el aviso guardado por la página anterior, si lo hay
 function mostrarAvisoPendiente() {
     const aviso = sessionStorage.getItem('aviso');
