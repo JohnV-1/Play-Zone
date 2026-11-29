@@ -1,6 +1,11 @@
 const crypto = require('crypto');
-const db = require('../database/db');
+const mongoose = require('mongoose');
+const JuegoModel = require('./juegoModel');
 const FavoritoModel = require('./favoritoModel');
+const RankingModel = require('./rankingModel');
+
+const AVATAR_DEFAULT = 'https://cdn-icons-png.flaticon.com/512/3135/3135768.png';
+const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // ---------- Validaciones (reglas de los datos del usuario) ----------
 
@@ -13,103 +18,159 @@ function esTextoValido(valor, min, max) {
 }
 
 function esEmailValido(valor) {
-    return typeof valor === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor.trim());
+    return typeof valor === 'string' && REGEX_EMAIL.test(valor.trim());
 }
 
-// Quita la contraseña antes de mandar el usuario al Frontend
-function sinPassword(usuario) {
-    if (!usuario) return null;
-    const { password, ...resto } = usuario;
-    return resto;
+// ---------- Contraseñas ----------
+// Nunca se guarda la contraseña tal cual: se guarda "sal:hash" calculado con scrypt (incluido en Node).
+function cifrarPassword(password) {
+    const sal = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(password, sal, 64).toString('hex');
+    return `${sal}:${hash}`;
 }
+
+function passwordCorrecta(password, guardada) {
+    const [sal, hash] = String(guardada).split(':');
+    if (!sal || !hash) return false;
+    const calculado = crypto.scryptSync(password, sal, 64);
+    return crypto.timingSafeEqual(calculado, Buffer.from(hash, 'hex'));
+}
+
+// ---------- Esquemas ----------
+const usuarioSchema = new mongoose.Schema({
+    nombre: {
+        type: String,
+        required: [true, 'El nombre de usuario es obligatorio.'],
+        trim: true,
+        minlength: [3, 'El nombre debe tener entre 3 y 25 caracteres.'],
+        maxlength: [25, 'El nombre debe tener entre 3 y 25 caracteres.']
+    },
+    email: {
+        type: String,
+        required: [true, 'El correo es obligatorio.'],
+        trim: true,
+        lowercase: true,
+        match: [REGEX_EMAIL, 'El correo electrónico no es válido.']
+    },
+    password: { type: String, required: true, select: false }, // select:false = no se lee salvo que se pida
+    descripcion: { type: String, trim: true, maxlength: [200, 'La descripción puede tener máximo 200 caracteres.'], default: '' },
+    avatar: { type: String, default: AVATAR_DEFAULT }
+}, {
+    timestamps: true,
+    versionKey: false,
+    toJSON: {
+        virtuals: true,
+        // Lo que recibe el Frontend: "id" en lugar de "_id" y nunca la contraseña
+        transform: (doc, ret) => { delete ret._id; delete ret.password; return ret; }
+    }
+});
+
+// Correo único y nombre único (sin importar mayúsculas/minúsculas ni acentos)
+usuarioSchema.index({ email: 1 }, { unique: true });
+usuarioSchema.index({ nombre: 1 }, { unique: true, collation: { locale: 'es', strength: 1 } });
+
+// Cada inicio de sesión guarda un token. MongoDB borra solo las sesiones con más de 7 días (índice TTL).
+const sesionSchema = new mongoose.Schema({
+    token: { type: String, required: true, unique: true },
+    usuario: { type: mongoose.Schema.Types.ObjectId, ref: 'Usuario', required: true },
+    creada: { type: Date, default: Date.now, expires: '7d' }
+}, { versionKey: false });
+
+const Usuario = mongoose.model('Usuario', usuarioSchema);
+const Sesion = mongoose.model('Sesion', sesionSchema, 'sesiones');
 
 const PerfilModel = {
+    Usuario,
+    Sesion,
     esTextoValido,
     esEmailValido,
-    sinPassword,
+    passwordCorrecta,
 
+    // Regresa null si el id no tiene formato de Mongo o si no existe
     obtenerPorId(id) {
-        return db.usuarios.find((u) => u.id === id) || null;
+        if (!mongoose.isValidObjectId(id)) return null;
+        return Usuario.findById(id);
     },
 
-    // Datos públicos de un jugador (sin correo ni contraseña) y sus favoritos.
+    // Datos públicos de un jugador (sin correo ni contraseña), sus favoritos y sus récords.
     // usuarioActualId es el usuario con sesión (o null) para saber si es su propio perfil.
-    obtenerPublico(id, usuarioActualId = null) {
-        const usuario = this.obtenerPorId(Number(id));
+    async obtenerPublico(id, usuarioActualId = null) {
+        const usuario = await this.obtenerPorId(id);
         if (!usuario) return null;
+
+        const [favoritos, juegos, marcas] = await Promise.all([
+            FavoritoModel.obtenerTodos(usuario._id),
+            JuegoModel.obtenerTodos(),
+            RankingModel.Puntuacion.find({ usuario: usuario._id })
+        ]);
+
         return {
             id: usuario.id,
             nombre: usuario.nombre,
             descripcion: usuario.descripcion,
             avatar: usuario.avatar,
-            esPropio: usuario.id === usuarioActualId,
-            favoritos: FavoritoModel.obtenerTodos(usuario.id),
-            puntajes: db.juegos.map(juego => {
-                const marca = db.puntuaciones.find(p => p.usuarioId === usuario.id && p.juegoId === juego.id);
+            esPropio: usuarioActualId !== null && usuario.id === String(usuarioActualId),
+            favoritos,
+            puntajes: juegos.map((juego) => {
+                const marca = marcas.find((p) => p.juego === juego.id);
                 return { juego: juego.nombre, puntos: marca ? marca.puntuacion : null };
             })
         };
     },
 
+    // Incluye la contraseña cifrada porque se usa en el login
     obtenerPorEmail(email) {
-        const buscado = email.trim().toLowerCase();
-        return db.usuarios.find((u) => u.email === buscado) || null;
+        return Usuario.findOne({ email: email.trim().toLowerCase() }).select('+password');
     },
 
-    nombreEnUso(nombre, excluirId = null) {
-        const buscado = nombre.trim().toLowerCase();
-        return db.usuarios.some((u) => u.nombre.toLowerCase() === buscado && u.id !== excluirId);
+    async nombreEnUso(nombre, excluirId = null) {
+        const filtro = { nombre: nombre.trim() };
+        if (excluirId) filtro._id = { $ne: excluirId };
+        return Boolean(await Usuario.exists(filtro).collation({ locale: 'es', strength: 1 }));
     },
 
-    crear({ nombre, email, password }) {
-        const nuevo = {
-            id: db.siguienteUsuarioId++,
-            nombre: nombre.trim(),
-            email: email.trim().toLowerCase(),
-            password,
-            descripcion: '',
-            avatar: db.AVATAR_DEFAULT
-        };
-        db.usuarios.push(nuevo);
-        return nuevo;
+    crear({ nombre, email, password, descripcion, avatar }) {
+        return Usuario.create({
+            nombre,
+            email,
+            password: cifrarPassword(password),
+            descripcion,
+            avatar
+        });
     },
 
     actualizar(id, { nombre, descripcion }) {
-        const usuario = this.obtenerPorId(id);
-        if (!usuario) return null;
-        usuario.nombre = nombre.trim();
-        if (descripcion !== undefined) {
-            usuario.descripcion = descripcion.trim();
-        }
-        return usuario;
+        const cambios = { nombre: nombre.trim() };
+        if (descripcion !== undefined) cambios.descripcion = descripcion.trim();
+        // runValidators: aplica las reglas del esquema también al actualizar
+        return Usuario.findByIdAndUpdate(id, cambios, { returnDocument: 'after', runValidators: true });
     },
 
     // Borra al usuario y todo lo que le pertenece
-    eliminar(id) {
-        const existia = db.usuarios.some((u) => u.id === id);
-        db.usuarios = db.usuarios.filter((u) => u.id !== id);
-        db.favoritos = db.favoritos.filter((f) => f.usuarioId !== id);
-        db.puntuaciones = db.puntuaciones.filter((p) => p.usuarioId !== id);
-        Object.keys(db.sesiones).forEach((token) => {
-            if (db.sesiones[token] === id) delete db.sesiones[token];
-        });
-        return existia;
+    async eliminar(id) {
+        await Promise.all([
+            FavoritoModel.Favorito.deleteMany({ usuario: id }),
+            RankingModel.Puntuacion.deleteMany({ usuario: id }),
+            Sesion.deleteMany({ usuario: id })
+        ]);
+        const resultado = await Usuario.deleteOne({ _id: id });
+        return resultado.deletedCount > 0;
     },
 
     // ---------- Sesiones ----------
-    crearSesion(usuarioId) {
+    async crearSesion(usuarioId) {
         const token = crypto.randomUUID();
-        db.sesiones[token] = usuarioId;
+        await Sesion.create({ token, usuario: usuarioId });
         return token;
     },
 
-    obtenerPorToken(token) {
-        const usuarioId = db.sesiones[token];
-        return usuarioId ? this.obtenerPorId(usuarioId) : null;
+    async obtenerPorToken(token) {
+        const sesion = await Sesion.findOne({ token }).populate('usuario');
+        return sesion ? sesion.usuario : null;
     },
 
     cerrarSesion(token) {
-        delete db.sesiones[token];
+        return Sesion.deleteOne({ token });
     }
 };
 
