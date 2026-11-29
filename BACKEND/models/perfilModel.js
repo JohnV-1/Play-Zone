@@ -80,6 +80,12 @@ const Usuario = mongoose.model('Usuario', usuarioSchema);
 const Sesion = mongoose.model('Sesion', sesionSchema, 'sesiones');
 
 const PerfilModel = {
+    avatares: [
+        { nombre: 'Clásico', imagen: AVATAR_DEFAULT },
+        { nombre: 'Luna', imagen: 'https://cdn-icons-png.flaticon.com/512/4140/4140047.png' },
+        { nombre: 'RetroMax', imagen: 'https://cdn-icons-png.flaticon.com/512/4140/4140037.png' },
+        { nombre: 'Astro', imagen: 'https://cdn-icons-png.flaticon.com/512/4140/4140051.png' }
+    ],
     Usuario,
     Sesion,
     esTextoValido,
@@ -139,9 +145,10 @@ const PerfilModel = {
         });
     },
 
-    actualizar(id, { nombre, descripcion }) {
+    actualizar(id, { nombre, descripcion, avatar }) {
         const cambios = { nombre: nombre.trim() };
         if (descripcion !== undefined) cambios.descripcion = descripcion.trim();
+        if (avatar !== undefined) cambios.avatar = avatar;
         // runValidators: aplica las reglas del esquema también al actualizar
         return Usuario.findByIdAndUpdate(id, cambios, { returnDocument: 'after', runValidators: true });
     },
