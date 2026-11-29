@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const { conectar } = require('./database/db');
 
 const authRoutes = require('./routes/authRoutes');
 const perfilRoutes = require('./routes/perfilRoutes');
@@ -42,10 +43,31 @@ app.use((err, req, res, next) => {
     if (err.type === 'entity.parse.failed') {
         return res.status(400).json({ ok: false, mensaje: 'Los datos enviados no son un JSON válido.' });
     }
+    // Errores de MongoDB / Mongoose
+    if (err.code === 11000) { // índice único: correo o nombre repetido, etc.
+        const campo = Object.keys(err.keyPattern || {})[0];
+        const mensajes = { email: 'Ya existe una cuenta con ese correo.', nombre: 'Ese nombre de usuario ya está en uso.' };
+        return res.status(409).json({ ok: false, mensaje: mensajes[campo] || 'Ese registro ya existe.' });
+    }
+    if (err.name === 'ValidationError') { // no cumple las reglas del esquema
+        const primero = Object.values(err.errors)[0];
+        return res.status(400).json({ ok: false, mensaje: primero ? primero.message : 'Datos inválidos.' });
+    }
+    if (err.name === 'CastError') { // un id u otro dato con formato inválido
+        return res.status(400).json({ ok: false, mensaje: 'Algún dato enviado tiene un formato inválido.' });
+    }
     console.error(err);
     res.status(500).json({ ok: false, mensaje: 'Ocurrió un error en el servidor. Intenta de nuevo.' });
 });
 
-app.listen(PORT, () => {
-    console.log(`Servidor corriendo en http://localhost:${PORT}`);
-});
+// 5. Primero se conecta a MongoDB y después se abre el servidor
+conectar()
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`Servidor corriendo en http://localhost:${PORT}`);
+        });
+    })
+    .catch((err) => {
+        console.error('No se pudo conectar a MongoDB:', err.message);
+        process.exit(1);
+    });
